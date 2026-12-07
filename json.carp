@@ -904,13 +904,16 @@ JSON document with a string such as `/foo/0/bar`.")
         (cond
           (= n 0) false
           (= n 1) (Char.num? (String.head s))
-          (and (/= (String.head s) \0) (all-digits? s)))))
+          (> n 10) false
+          (and (/= (String.head s) \0)
+               (all-digits? s)
+               (or (< n 10) (not (String.> s "2147483647")))))))
 
     (doc array-index "parses a reference token as an array index.
 
 Returns `Nothing` unless the token is `0` or a positive integer without a
-leading zero, per RFC 6901. The end-of-array token `-` is not an index and
-also yields `Nothing`.")
+leading zero, per RFC 6901, no larger than `Int.MAX`. The end-of-array token
+`-` is not an index and also yields `Nothing`.")
     (defn array-index [s] (if (index? s) (Int.from-string s) (Maybe.Nothing)))
 
     (doc unescape "decodes a single reference token, turning `~1` back into `/`

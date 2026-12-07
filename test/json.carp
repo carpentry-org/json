@@ -1653,6 +1653,16 @@ break")) "str string with newline")
     "Pointer.get returns Nothing for an out-of-range index")
 
   (assert-true test
+    (Maybe.nothing? &(JSON.Pointer.get &rfc-doc "/foo/4294967296"))
+    "Pointer.get returns Nothing for an index past Int.MAX")
+
+  (assert-true test
+    (match (JSON.Pointer.array-index "2147483647")
+      (Maybe.Just i) (= i Int.MAX)
+      _ false)
+    "Pointer.array-index accepts Int.MAX")
+
+  (assert-true test
     (Maybe.nothing? &(JSON.Pointer.get &rfc-doc "/foo/-"))
     "Pointer.get returns Nothing for the - end-of-array token")
 
@@ -2057,6 +2067,23 @@ break")) "str string with newline")
       (Maybe.Just (JSON.PatchErrorKind.InvalidArrayIndex t)) (= &t "x")
       _ false)
     "a non-numeric array token gives InvalidArrayIndex")
+
+  (assert-true test
+    (Array.all?
+      &(fn [p]
+        (match (patch-err-kind "[[0],[1]]" p)
+          (Maybe.Just (JSON.PatchErrorKind.InvalidArrayIndex _)) true
+          _ false))
+      &[@"[{\"op\":\"add\",\"path\":\"/4294967296\",\"value\":9}]"
+        @"[{\"op\":\"replace\",\"path\":\"/4294967296\",\"value\":9}]"
+        @"[{\"op\":\"remove\",\"path\":\"/4294967296\"}]"
+        @"[{\"op\":\"replace\",\"path\":\"/4294967296/0\",\"value\":9}]"
+        @"[{\"op\":\"add\",\"path\":\"/2147483648\",\"value\":9}]"
+        @"[{\"op\":\"replace\",\"path\":\"/2147483648\",\"value\":9}]"
+        @"[{\"op\":\"remove\",\"path\":\"/2147483648\"}]"
+        @"[{\"op\":\"replace\",\"path\":\"/2147483648/0\",\"value\":9}]"
+        @"[{\"op\":\"add\",\"path\":\"/12884901888\",\"value\":9}]"])
+    "an array index past Int.MAX gives InvalidArrayIndex")
 
   (assert-true test
     (= "test failed at operation 2"
