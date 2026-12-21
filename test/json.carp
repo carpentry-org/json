@@ -1657,6 +1657,10 @@ break")) "str string with newline")
     "Pointer.get returns Nothing for an index past Int.MAX")
 
   (assert-true test
+    (Maybe.nothing? &(JSON.get-in &rfc-doc &[@"foo" @"4294967296"]))
+    "get-in returns Nothing for an index past Int.MAX")
+
+  (assert-true test
     (match (JSON.Pointer.array-index "2147483647")
       (Maybe.Just i) (= i Int.MAX)
       _ false)
