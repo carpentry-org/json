@@ -887,6 +887,42 @@ break")) "str string with newline")
     "lone low surrogate (DFFF) gives LoneLowSurrogate")
 
   (assert-true test
+    (match (err-kind "\"\\u0000\"")
+      (Maybe.Just (JSON.ParseErrorKind.NulEscape)) true
+      _ false)
+    "NUL escape gives NulEscape")
+
+  (assert-equal test
+    "PARSE ERROR: a String can't hold the NUL escape '\\u0000' at position 7"
+    &(roundtrip "\"\\u0000admin\"")
+    "reject NUL escape at the start of a value")
+
+  (assert-equal test
+    "PARSE ERROR: a String can't hold the NUL escape '\\u0000' at position 11"
+    &(roundtrip "\"user\\u0000\"")
+    "reject NUL escape at the end of a value")
+
+  (assert-equal test
+    "PARSE ERROR: a String can't hold the NUL escape '\\u0000' at position 8"
+    &(roundtrip "{\"\\u0000role\":1}")
+    "reject NUL escape at the start of a key")
+
+  (assert-equal test
+    "PARSE ERROR: a String can't hold the NUL escape '\\u0000' at position 27"
+    &(roundtrip "{\"role\":\"guest\",\"role\\u0000\":\"admin\"}")
+    "reject NUL escape at the end of a key")
+
+  (assert-equal test
+    "\"\\u0001\""
+    &(roundtrip "\"\\u0001\"")
+    "parse the escape of another control character")
+
+  (assert-equal test
+    "\"\\\\u0000\""
+    &(roundtrip "\"\\\\u0000\"")
+    "parse an escaped backslash before u0000")
+
+  (assert-true test
     (match (err-kind "\"\\uZZZZ\"")
       (Maybe.Just (JSON.ParseErrorKind.InvalidUnicodeEscape)) true
       _ false)
