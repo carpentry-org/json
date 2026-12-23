@@ -554,6 +554,16 @@
     &(ser &(JSON.Num 10.0))
     "str renders a round number as decimal, not 1e+01")
 
+  (assert-equal test
+    "100000000"
+    &(roundtrip "1e8")
+    "str prefers a decimal that needs many more digits than the exponent form")
+
+  (assert-equal test
+    "1e+300"
+    &(roundtrip "1e300")
+    "a magnitude that needs exponent notation gets the fewest digits")
+
   (assert-true test
     (let [x 602214075999999987023872.0]
       (match (JSON.parse &(ser &(JSON.Num x)))
