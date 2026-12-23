@@ -517,8 +517,7 @@ message.")
             (if (String.contains? &candidate \e)
               (when (Maybe.nothing? &scientific)
                 (set! scientific (Maybe.Just candidate)))
-              (when (Maybe.nothing? &decimal)
-                (set! decimal (Maybe.Just candidate)))))))
+              (do (set! decimal (Maybe.Just candidate)) (break))))))
       (match decimal
         (Maybe.Just d) d
         (Maybe.Nothing)
