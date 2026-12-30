@@ -241,6 +241,92 @@
      (JSON.entry @" " (JSON.Num 7.0))
      (JSON.entry @"m~n" (JSON.Num 8.0))]))
 
+(deftype Address [street String
+                  zip (Maybe Int)])
+(derive Address to-json)
+(derive Address from-json)
+
+(deftype User
+  [id Int
+   views Long
+   ratio Float
+   score Double
+   admin? Bool
+   email String
+   tags (Array String)
+   limits (Map String Int)
+   age (Maybe Int)
+   address Address])
+(derive User to-json)
+(derive User from-json)
+
+(def user-doc
+  "{\"id\":1,\"views\":2,\"ratio\":0.5,\"score\":1.25,\"admin?\":true,\"email\":\"a@x.org\",\"tags\":[\"new\",\"old\"],\"limits\":{\"day\":3},\"age\":30,\"address\":{\"street\":\"Main\",\"zip\":4}}")
+
+(defn a-user []
+  (User.init 1
+             2l
+             0.5f
+             1.25
+             true
+             @"a@x.org"
+             [@"new" @"old"]
+             (Map.from-array [(Pair.init @"day" 3)])
+             (Maybe.Just 30)
+             (Address.init @"Main" (Maybe.Just 4))))
+
+(defn read-user [j]
+  (match (User.from-json j) (Result.Success u) (str &u) (Result.Error e) e))
+
+(defn user-with [k v]
+  (read-user &(JSON.set-key (parse-json user-doc) k (parse-json v))))
+
+(defn user-without [k] (read-user &(JSON.delete-key (parse-json user-doc) k)))
+
+(deftype Letters [o Int
+                  m Int
+                  j Int
+                  e Int
+                  ref Int])
+(derive Letters to-json)
+(derive Letters from-json)
+
+(def letters-doc "{\"o\":1,\"m\":2,\"j\":3,\"e\":4,\"ref\":5}")
+
+(deftype Event [kind String
+                payload JSON])
+(derive Event to-json)
+(derive Event from-json)
+
+(defn event-roundtrip [s]
+  (match (Event.from-json &(parse-json s))
+    (Result.Success e) (JSON.= &(parse-json s) &(to-json e))
+    (Result.Error _) false))
+
+(deftype (Page a) [items (Array a)
+                   next (Maybe String)])
+(derive Page to-json)
+(derive Page from-json)
+
+(deftype Blank [])
+(derive Blank to-json)
+(derive Blank from-json)
+
+(deftype Tree [value Int
+               kids (Array (Box Tree))])
+(defmodule Tree
+  (register to-json (Fn [Tree] JSON))
+  (implements to-json Tree.to-json)
+  (register from-json (Fn [(Ref JSON)] (Result Tree String)))
+  (implements from-json Tree.from-json))
+(derive Tree to-json)
+(derive Tree from-json)
+
+(defn tree-roundtrip [s]
+  (match (Tree.from-json &(parse-json s))
+    (Result.Success t) (ser &(Tree.to-json t))
+    (Result.Error e) e))
+
 (deftest test
   (assert-equal test "null" &(roundtrip "null") "parse null")
 
@@ -1146,6 +1232,144 @@ break")) "str string with newline")
       (Result.Success arr) (= &arr &[1 2 3])
       _ false)
     "roundtrip Array Int through to-json and from-json")
+
+  (assert-true test
+    (= &(parse-json user-doc) &(to-json (a-user)))
+    "a derived to-json writes every member under its own name")
+
+  (assert-equal test
+    &(str &(a-user))
+    &(read-user &(parse-json user-doc))
+    "a derived from-json reads every member")
+
+  (assert-equal test
+    &(str &(User.set-age (a-user) (Maybe.Nothing)))
+    &(user-without "age")
+    "a missing Maybe is Nothing")
+
+  (assert-equal test
+    &(str &(User.set-age (a-user) (Maybe.Nothing)))
+    &(user-with "age" "null")
+    "null for a Maybe is Nothing")
+
+  (assert-equal test
+    "null"
+    &(ser
+      &(Maybe.from
+        (JSON.get &(to-json (User.set-age (a-user) (Maybe.Nothing))) "age")
+        (JSON.Str @"absent")))
+    "a derived to-json writes Nothing as null")
+
+  (assert-equal test
+    &(str &(a-user))
+    &(user-with "unknown" "[1]")
+    "a derived from-json ignores an unknown member")
+
+  (assert-equal test
+    "email: missing"
+    &(user-without "email")
+    "a missing member is named")
+
+  (assert-equal test
+    "email: expected Str"
+    &(user-with "email" "null")
+    "null is refused for a member that is not a Maybe")
+
+  (assert-equal test
+    "tags: expected Arr"
+    &(user-with "tags" "\"new\"")
+    "a member of the wrong type is named")
+
+  (assert-equal test
+    "tags: expected Str"
+    &(user-with "tags" "[\"new\",1]")
+    "a wrong element is reported under its member")
+
+  (assert-equal test
+    "age: expected Num"
+    &(user-with "age" "\"30\"")
+    "a Maybe of the wrong type is named")
+
+  (assert-equal test
+    "address: street: expected Str"
+    &(user-with "address" "{\"street\":1}")
+    "a wrong member of a nested type is named with its path")
+
+  (assert-equal test
+    "address: street: missing"
+    &(user-with "address" "{\"zip\":4}")
+    "a missing member of a nested type is named with its path")
+
+  (assert-equal test
+    "address: expected Obj"
+    &(user-with "address" "[]")
+    "a nested type that is not an object is named")
+
+  (assert-equal test
+    "expected Obj"
+    &(read-user &(JSON.Arr []))
+    "a derived from-json refuses anything but an object")
+
+  (assert-true test
+    (= &(parse-json letters-doc) &(to-json (Letters.init 1 2 3 4 5)))
+    "a derived to-json takes members named like its own variables")
+
+  (assert-equal test
+    "(Success (Letters 1 2 3 4 5))"
+    &(str &(Letters.from-json &(parse-json letters-doc)))
+    "a derived from-json takes members named like its own variables")
+
+  (assert-true test
+    (event-roundtrip "{\"kind\":\"a\",\"payload\":{\"x\":[1,null]}}")
+    "a JSON member is passed through as it is")
+
+  (assert-true test
+    (match (Event.from-json &(parse-json "{\"kind\":\"a\"}"))
+      (Result.Success e) (JSON.null? (Event.payload &e))
+      (Result.Error _) false)
+    "a missing JSON member is null")
+
+  (assert-equal test
+    "{\"items\":[1,2]}"
+    &(match (the (Result (Page Int) String)
+                 (from-json &(parse-json "{\"items\":[1,2]}")))
+      (Result.Success p) (ser &(JSON.delete-key (to-json p) "next"))
+      (Result.Error e) e)
+    "a generic type is converted in both directions")
+
+  (assert-equal test
+    "items: expected Num"
+    &(match (the (Result (Page Int) String)
+                 (from-json &(parse-json "{\"items\":[\"x\"]}")))
+      (Result.Success _) @"taken"
+      (Result.Error e) e)
+    "a generic type refuses an element of another type")
+
+  (assert-equal test
+    "{}"
+    &(match (Blank.from-json &(parse-json "{\"a\":1}"))
+      (Result.Success b) (ser &(to-json b))
+      (Result.Error e) e)
+    "a type without members is an empty object")
+
+  (assert-equal test
+    "expected Obj"
+    &(match (Blank.from-json &(JSON.Null))
+      (Result.Success _) @"taken"
+      (Result.Error e) e)
+    "a type without members refuses anything but an object")
+
+  (assert-equal test
+    "{\"value\":1,\"kids\":[{\"value\":2,\"kids\":[{\"value\":3,\"kids\":[]}]},{\"value\":4,\"kids\":[]}]}"
+    &(tree-roundtrip
+      "{\"value\":1,\"kids\":[{\"value\":2,\"kids\":[{\"value\":3,\"kids\":[]}]},{\"value\":4,\"kids\":[]}]}")
+    "a type that contains itself is converted in both directions")
+
+  (assert-equal test
+    "kids: kids: value: expected Num"
+    &(tree-roundtrip
+      "{\"value\":1,\"kids\":[{\"value\":2,\"kids\":[{\"value\":\"3\",\"kids\":[]}]}]}")
+    "an error deep in a type that contains itself is named with its path")
 
   (assert-equal test "null" &(pretty &(JSON.Null) 2) "pretty-str null")
 

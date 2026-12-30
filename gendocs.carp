@@ -11,7 +11,8 @@
 and `Obj`. Parse JSON strings with [`JSON.parse`](./JSON.html#parse), serialize
 with [`JSON.str`](./JSON.html#str), and access values with
 [`JSON.get`](./JSON.html#get) and [`JSON.nth`](./JSON.html#nth). Convert
-native Carp values via the [`to-json`](./JSON.html#to-json) interface.
+native Carp values via the [`to-json`](./JSON.html#to-json) and
+[`from-json`](./JSON.html#from-json) interfaces.
 
 ### Parsing
 ```
@@ -27,6 +28,16 @@ native Carp values via the [`to-json`](./JSON.html#to-json) interface.
 ```
 (def j (JSON.obj [(JSON.entry @\"name\" (JSON.Str @\"carp\"))
                   (JSON.entry @\"version\" (JSON.Num 1.0))]))
+```
+
+### Your own types
+```
+(deftype User [id Int email String age (Maybe Int)])
+(derive User to-json)
+(derive User from-json)
+
+(User.to-json (User.init 1 @\"a@x.org\" (Maybe.Nothing)))
+(User.from-json &j) ; => (Error @\"id: missing\")
 ```")
 
 (save-docs JSON)
