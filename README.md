@@ -36,13 +36,71 @@ You can construct JSON values directly:
 ```
 
 Or convert native Carp values via the `to-json` interface, which is
-implemented for `Bool`, `Int`, `Long`, `Float`, `Double`, `String`, and
-`Array`:
+implemented for `Bool`, `Int`, `Long`, `Float`, `Double`, `String`, `Array`,
+`Map`, `Maybe`, `Box`, and `JSON` itself:
 
 ```clojure
 (to-json @"hello")    ; => (JSON.Str "hello")
 (to-json [1 2 3])     ; => (JSON.Arr [...])
 (to-json [@"a" @"b"]) ; => (JSON.Arr [(JSON.Str "a") (JSON.Str "b")])
+```
+
+`from-json` goes the other way, for the same types, and returns a
+`(Result a String)`. Carp has to know the type you want, so annotate the result
+or call the function of that type:
+
+```clojure
+(the (Result Int String) (from-json &(JSON.Num 1.0)))  ; => (Success 1)
+(Int.from-json &(JSON.Str @"1"))                       ; => (Error @"expected Num")
+```
+
+A `JSON.Num` holds a `Double`, so a `Long` above 2^53 loses digits.
+
+### Your own types
+
+[`derive`](https://github.com/carp-lang/Carp/blob/master/docs/Derive.md) writes
+both conversions for a type of your own:
+
+```clojure
+(deftype User [id Int email String tags (Array String) age (Maybe Int)])
+(derive User to-json)
+(derive User from-json)
+
+(defn main []
+  (match (JSON.parse "{\"id\": 1, \"email\": \"a@x.org\", \"tags\": [\"new\"]}")
+    (Result.Success j)
+      (match (User.from-json &j)
+        (Result.Success user) (println* &user)
+        (Result.Error e) (IO.errorln &e))
+    (Result.Error e) (IO.errorln &(JSON.parse-error-str &e))))
+```
+
+This prints `(User 1 @"a@x.org" [@"new"] (Nothing))`. A document that doesn’t fit
+gives an error that names the place, such as `email: missing`,
+`tags: expected Arr` or `address: street: expected Str`.
+
+- The key is the member’s name as it stands. Name the member as the document
+  does, `full_name` or `starsCount`.
+- A missing member counts as `null`, so only a `Maybe` or a `JSON` member may be
+  missing. Unknown members are ignored. `to-json` writes `Nothing` as `null`.
+- A member of type `JSON` is passed through as it is. If a member has another
+  type of your own, derive that type first. Generic types work too.
+- Sum types can’t be derived. Neither can types inside a module, where `derive`
+  stops with “`defmodule` expects a symbol”. Write both functions by hand for
+  those.
+
+A type that contains itself has to announce both functions before `derive`,
+because Carp looks them up while it is still compiling them:
+
+```clojure
+(deftype Tree [value Int kids (Array (Box Tree))])
+(defmodule Tree
+  (register to-json (Fn [Tree] JSON))
+  (implements to-json Tree.to-json)
+  (register from-json (Fn [(Ref JSON)] (Result Tree String)))
+  (implements from-json Tree.from-json))
+(derive Tree to-json)
+(derive Tree from-json)
 ```
 
 ### Serialization

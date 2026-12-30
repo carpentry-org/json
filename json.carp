@@ -1811,3 +1811,77 @@ Returns a `(Result a String)` — a `Success` with the extracted value, or an
           (Result.Success v) (Result.Success (Maybe.Just v))
           (Result.Error e) (Result.Error e))))
   (implements from-json Maybe.from-json))
+
+(defmodule JSON
+  (doc to-json "returns a `JSON` value as it is. This is the `to-json` interface
+for `JSON`. It is also implemented for numbers, strings, booleans, arrays, maps,
+`Maybe` and `Box`, and can be derived for your own types:
+
+  (derive User to-json)")
+  (defn to-json [j] (the JSON j))
+  (implements to-json JSON.to-json)
+
+  (doc from-json "returns a copy of a `JSON` value. This is the `from-json`
+interface for `JSON`. For other types it returns an `Error` if the value doesn’t
+fit. It can be derived for your own types:
+
+  (derive User from-json)")
+  (defn from-json [j] (the (Result JSON String) (Result.Success @j)))
+  (implements from-json JSON.from-json))
+
+(defmodule Box
+  (defn to-json [b] (to-json (Box.unbox b)))
+  (implements to-json Box.to-json)
+
+  (defn from-json [j] (Result.map (from-json j) &Box.init))
+  (implements from-json Box.from-json))
+
+(defmodule JSON
+  (hidden member-from-json)
+  (defn member-from-json [m name]
+    (Result.map-error
+      (from-json (Map.value-ref! m name &Box.peek &(JSON.Null)))
+      &(fn [e]
+        (if (Map.contains? m name)
+          (fmt "%s: %s" name &e)
+          (fmt "%s: missing" name)))))
+
+  (hidden derive-members)
+  (defndynamic derive-members [t f]
+    (let [mems (eval (list 'members t))]
+      (if (any? (fn [m] (array? (cadr m))) mems)
+        (macro-error
+          (String.concat
+            ["can’t derive "
+             (str f)
+             " for "
+             (str t)
+             ": it is a sum type, write the conversion by hand"]))
+        mems))))
+
+(make-deriver 'to-json
+              ['o]
+              (fn [t]
+                (let [entry (fn [m]
+                        `(JSON.entry @%(str (car m))
+                                     (to-json @(%(Symbol.prefix t (car m)) &o))))
+                      entries (map entry (JSON.derive-members t 'to-json))]
+                  (if (empty? entries)
+                    ; without a member only this call ties `o` to the type
+                    `(do (%(Symbol.prefix t 'delete) o) (JSON.obj []))
+                    `(JSON.obj %(collect-into entries array))))))
+
+(make-deriver 'from-json
+              ['j]
+              (fn [t]
+                (let [mems (JSON.derive-members t 'from-json)
+                      local (fn [m] (Symbol.concat ['json- (car m)]))
+                      read (fn [body m]
+                        `(match (JSON.member-from-json m %(str (car m)))
+                          (Result.Success %(local m)) %body
+                          (Result.Error e) (Result.Error e)))
+                      init `(Result.Success
+                        (%(Symbol.prefix t 'init) %@(map local mems)))]
+                  `(match-ref j
+                    (JSON.Obj m) %(reduce read init (reverse mems))
+                    _ (Result.Error @"expected Obj")))))
